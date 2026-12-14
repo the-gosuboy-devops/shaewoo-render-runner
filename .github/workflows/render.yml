@@ -46,17 +46,21 @@ jobs:
       - name: Install the renderer's dependencies
         run: npm install --omit=dev --no-audit --no-fund --ignore-scripts
 
+      # ffmpeg is not always at /usr/bin/ffmpeg on the runner image (it can be a
+      # snap), and a hardcoded path fails as ENOENT at the encode, after the
+      # whole video has been painted. Resolved once, here, and exported.
       - name: Check the tools the render needs
         run: |
           google-chrome --version || chromium --version || chromium-browser --version
           ffmpeg -version | head -1
           node --version
+          echo "FFMPEG_PATH=$(command -v ffmpeg)" >> "$GITHUB_ENV"
+          echo "ffmpeg resolved to $(command -v ffmpeg)"
 
       - name: Render
         env:
           APP_ROOT: ${{ github.workspace }}/app
           PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
-          FFMPEG_PATH: /usr/bin/ffmpeg
           # The product-focus detector needs a 200 MB model baked into the
           # image; the container ships it, this runner does not. Off here means
           # the painter frames the product with its own default crop.
