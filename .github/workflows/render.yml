@@ -1,10 +1,14 @@
-# The Shaewoo render job.
+# The Shaewoo render job, on a GitHub runner.
 #
-# Additive only: this is a second way to render a video when the Cloudflare
-# container cannot serve the job. Nothing here is secret and nothing here is
-# customer data: the job receives a signed, short-lived URL, fetches its own
-# payload from the app, renders with the runner's own Chrome and ffmpeg, and
-# posts the finished file back to a second signed URL.
+# Additive only: this is the second way to render a video when no Cloudflare
+# container can serve the job. It runs the app's OWN render worker code — the
+# templates, painter, fonts and ffmpeg encode in `render-worker/` — in the
+# Chrome that ships with ubuntu-latest, so the output is the same video the
+# container produces. Nothing about the look is reimplemented here.
+#
+# Nothing secret is in the job: the dispatch payload carries the product's
+# public CDN image URLs, and the finished file goes back to the app's own
+# callback with the per-job token the payload was issued with.
 name: Render a Shaewoo video
 
 on:
@@ -12,21 +16,36 @@ on:
     types: [render]
 
 permissions:
-  contents: read
+  contents: write # the finished mp4 is published as a release asset
 
 jobs:
   render:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the renderer
+        uses: actions/checkout@v4
+
+      - name: Check out the app (the render worker's own code)
+        uses: actions/checkout@v4
+        with:
+          repository: the-gosuboy-devops/shaewoo
+          token: ${{ secrets.APP_REPO_TOKEN }}
+          path: app
+          sparse-checkout: |
+            render-worker
+            src
+            tsconfig.json
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      # Chrome and ffmpeg ship on ubuntu-latest, so the render needs no install
-      # beyond the two fonts the templates ask for.
+      # Installed at the workspace root, which is where esbuild's resolution
+      # walks up to from app/src: the same layout the container image uses.
+      - name: Install the renderer's dependencies
+        run: npm install --omit=dev --no-audit --no-fund --ignore-scripts
+
       - name: Check the tools the render needs
         run: |
           google-chrome --version || chromium --version || chromium-browser --version
@@ -35,7 +54,12 @@ jobs:
 
       - name: Render
         env:
-          # Both URLs are minted by the app for this one job and expire.
-          PAYLOAD_URL: ${{ github.event.client_payload.payload_url }}
-          OUTPUT_URL: ${{ github.event.client_payload.output_url }}
-        run: node render.mjs
+          APP_ROOT: ${{ github.workspace }}/app
+          PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+          FFMPEG_PATH: /usr/bin/ffmpeg
+          # The product-focus detector needs a 200 MB model baked into the
+          # image; the container ships it, this runner does not. Off here means
+          # the painter frames the product with its own default crop.
+          PRODUCT_FOCUS_ENABLED: "0"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node render-job.mjs
