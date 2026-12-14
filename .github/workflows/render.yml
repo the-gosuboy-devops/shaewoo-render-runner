@@ -46,16 +46,19 @@ jobs:
       - name: Install the renderer's dependencies
         run: npm install --omit=dev --no-audit --no-fund --ignore-scripts
 
-      # ffmpeg is not always at /usr/bin/ffmpeg on the runner image (it can be a
-      # snap), and a hardcoded path fails as ENOENT at the encode, after the
-      # whole video has been painted. Resolved once, here, and exported.
-      - name: Check the tools the render needs
+      # ffmpeg is not at /usr/bin/ffmpeg on this image, and the `ffmpeg` on
+      # PATH after an --ignore-scripts install is ffmpeg-static's shim, which is
+      # a directory, not a binary: both were tried and both failed at the
+      # encode, after the whole video had been painted. apt's ffmpeg is the one
+      # the container image uses, so that is what this installs.
+      - name: Install ffmpeg
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
           google-chrome --version || chromium --version || chromium-browser --version
-          ffmpeg -version | head -1
+          /usr/bin/ffmpeg -version | head -1
           node --version
-          echo "FFMPEG_PATH=$(command -v ffmpeg)" >> "$GITHUB_ENV"
-          echo "ffmpeg resolved to $(command -v ffmpeg)"
+          echo "FFMPEG_PATH=/usr/bin/ffmpeg" >> "$GITHUB_ENV"
 
       - name: Render
         env:
